@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-mode="creator" data-shell="creator">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Children's Fairytale Studio · Open Higgsfield</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+<script>(function(){try{var t=localStorage.getItem('llmr-theme');if(t!=='light'&&t!=='dark')t='dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<script src="/js/i18n.js"></script>
+<link rel="stylesheet" href="/base.css"/><link rel="stylesheet" href="/shell.css"/>
+<style>
+.ft{max-width:1180px;margin:0 auto;padding:34px 26px 80px;color:var(--text)}
+.ft-hero{padding:34px 0 26px;display:flex;justify-content:space-between;gap:24px;align-items:flex-end}
+.ft-kicker{color:var(--accent);font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+.ft h1{font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.04em;margin:10px 0}
+.ft-lead{max-width:650px;color:var(--text-muted);font-size:15px;line-height:1.7}
+.ft-chip{border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:9px 13px;color:var(--text-muted);font-size:12px;white-space:nowrap}
+.ft-layout{display:grid;grid-template-columns:minmax(280px,.8fr) minmax(0,1.2fr);gap:20px;align-items:start}
+.ft-panel{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:22px}
+.ft-panel h2{font-size:17px;margin:0 0 18px}
+.ft-label{display:block;font-size:12px;font-weight:700;color:var(--text-muted);margin:16px 0 8px}
+.ft textarea,.ft select,.ft input{width:100%;background:var(--surface-2);border:1px solid var(--border-2);color:var(--text);border-radius:10px;padding:12px 13px;font:inherit;font-size:14px;outline:none}
+.ft textarea{min-height:150px;resize:vertical;line-height:1.55}
+.ft textarea:focus,.ft select:focus{border-color:var(--accent)}
+.ft-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ft-btn{border:0;border-radius:10px;background:var(--accent);color:var(--accent-fg);font-weight:750;padding:13px 17px;cursor:pointer}
+.ft-btn:disabled{opacity:.5;cursor:wait}
+.ft-btn.secondary{background:var(--surface-3);color:var(--text);border:1px solid var(--border)}
+.ft-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:18px}
+.ft-note{font-size:12px;color:var(--text-faint);line-height:1.6;margin-top:12px}
+.ft-empty{min-height:320px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--text-faint);line-height:1.7;padding:30px}
+.ft-status{font-size:13px;color:var(--text-muted);margin-top:12px;min-height:20px}
+.ft-status.err{color:var(--danger)}
+.ft-result-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:18px}
+.ft-result-head h2{font-size:23px;margin:0 0 7px}
+.ft-logline{font-size:13px;color:var(--text-muted);line-height:1.6}
+.ft-meta{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.ft-meta span{font-size:11px;color:var(--text-muted);border:1px solid var(--border);border-radius:99px;padding:5px 8px}
+.ft-cast{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0 20px}
+.ft-char{padding:12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border)}
+.ft-char b{display:block;font-size:13px;margin-bottom:5px}
+.ft-char p{font-size:12px;line-height:1.5;color:var(--text-muted);margin:0}
+.ft-scene{border:1px solid var(--border);border-radius:13px;padding:15px;margin-top:10px;background:var(--surface-2)}
+.ft-scene-top{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.ft-scene-top b{font-size:14px}
+.ft-time{font-size:11px;color:var(--accent);font-weight:800}
+.ft-scene p{font-size:12px;line-height:1.6;color:var(--text-muted);margin:10px 0 0}
+.ft-scene details{margin-top:10px;border-top:1px solid var(--border);padding-top:9px}
+.ft-scene summary{cursor:pointer;font-size:12px;color:var(--text);font-weight:650}
+.ft-prompt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:var(--text-muted);line-height:1.55;margin-top:8px}
+.ft-loading{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:ftspin .7s linear infinite;margin-right:7px}
+@keyframes ftspin{to{transform:rotate(360deg)}}
+@media(max-width:820px){.ft-layout{grid-template-columns:1fr}.ft-hero{align-items:flex-start;flex-direction:column}.ft{padding:22px 16px 60px}}
+@media(max-width:480px){.ft-row,.ft-cast{grid-template-columns:1fr}.ft-panel{padding:16px}}
+</style>
+</head>
+<body data-page="fairytale">
+<aside id="sb"><a class="rail-logo" href="/studio" title="Open Higgsfield"><img src="/assets/logo.png" alt=""/></a><a class="rail-btn" href="/studio/assets" id="ohAssets" title="Assets"><span>Assets</span></a><div class="rail-spacer"></div><button type="button" class="rail-avatar" id="ohMenuBtn" onclick="ohToggleMenu(event)" aria-label="Menu"><span>☰</span></button></aside>
+<div class="umenu" id="ohMenu" role="menu"><button type="button" class="um-item" onclick="ohToggleTheme()"><span>Toggle theme</span></button><a class="um-item" href="/settings"><span>Settings</span></a></div>
+<main><div class="topbar"><a class="vn-brand" href="/studio">Open Higgsfield</a><nav class="vnav"><a class="vn-item" href="/studio?kind=image">Image</a><a class="vn-item" href="/studio?kind=video">Video</a><a class="vn-item" href="/studio/agent">AI Agent</a><a class="vn-item" href="/shorts-studio">Shorts</a><a class="vn-item" href="/faceless-studio">Faceless</a><a class="vn-item" href="/fairytale-studio" aria-current="page">Fairytale</a></nav></div>
+<div class="content"><div class="ft">
+<header class="ft-hero"><div><div class="ft-kicker">A little magic, frame by frame</div><h1>Children's Fairytale Studio</h1><div class="ft-lead">Turn a simple idea into an animation-ready story bible and storyboard. Build memorable characters, shape the emotional arc, and get scene-by-scene visual and motion prompts.</div></div><div class="ft-chip">Story planner · 1–5 min</div></header>
+<div class="ft-layout">
+<section class="ft-panel">
+<h2>Start a new fairytale</h2>
+<label class="ft-label" for="ftIdea">What's the story about?</label>
+<textarea id="ftIdea" maxlength="3000" placeholder="Three little ducklings follow a trail of glowing fireflies and discover a hidden pond. Along the way, they learn to help one another..."></textarea>
+<div class="ft-row"><div><label class="ft-label" for="ftDuration">Target runtime</label><select id="ftDuration"><option value="60">1 minute</option><option value="180">3 minutes</option><option value="300" selected>5 minutes</option></select></div><div><label class="ft-label" for="ftAspect">Format</label><select id="ftAspect"><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option></select></div></div>
+<label class="ft-label" for="ftStyle">Animation look</label><select id="ftStyle"><option value="storybook-3d">3D animated storybook</option><option value="watercolor">Watercolour picture book</option><option value="clay">Stop-motion clay</option><option value="anime">Gentle anime</option></select>
+<div class="ft-actions"><button class="ft-btn" id="ftGenerate">Create storyboard</button><button class="ft-btn secondary" id="ftClear">Clear</button></div>
+<div class="ft-status" id="ftStatus" role="status" aria-live="polite"></div>
+<div class="ft-note">Storyboard generation uses your configured AI provider and may incur model usage charges. Review the plan before generating media. This first version creates the story and production prompts; image/video rendering and timeline assembly are separate production steps.</div>
+</section>
+<section class="ft-panel" id="ftOutput"><div class="ft-empty">Your story bible and scene-by-scene storyboard will appear here.<br/>Start with a premise, a character, or a lesson you want the story to share.</div></section>
+</div></div></div></main>
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  let currentPlan=null;
+  function esc(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+  function status(message,isError){$("ftStatus").textContent=message||"";$("ftStatus").classList.toggle("err",!!isError);}
+  function render(plan){
+    currentPlan=plan;
+    const cast=(plan.characters||[]).map(c=>'<div class="ft-char"><b>'+esc(c.name)+' · '+esc(c.role)+'</b><p>'+esc(c.appearance)+'</p><p>'+esc(c.personality)+'</p><details><summary>Character consistency prompt</summary><div class="ft-prompt">'+esc(c.consistency_prompt)+'</div></details></div>').join("");
+    const scenes=(plan.scenes||[]).map(s=>{
+      const dialogue=(s.dialogue||[]).map(d=>'<p><b>'+esc(d.character)+':</b> '+esc(d.line)+'</p>').join("");
+      return '<article class="ft-scene"><div class="ft-scene-top"><b>Scene '+esc(s.number)+': '+esc(s.title)+'</b><span class="ft-time">'+esc(s.duration_seconds)+' sec</span></div><p>'+esc(s.narration)+'</p>'+dialogue+'<p><b>Visual:</b> '+esc(s.visual_description)+'</p><p><b>Camera:</b> '+esc(s.camera)+'</p><p><b>Sound:</b> '+esc(s.sound_design)+'</p><details><summary>Image and motion prompts</summary><div class="ft-prompt"><b>Image prompt</b><br>'+esc(s.image_prompt)+'<br><br><b>Motion prompt</b><br>'+esc(s.motion_prompt)+'</div></details></article>';
+    }).join("");
+    $("ftOutput").innerHTML='<div class="ft-result-head"><div><h2>'+esc(plan.title||"Untitled fairytale")+'</h2><div class="ft-logline">'+esc(plan.logline)+'</div><div class="ft-meta"><span>'+esc(plan.runtime_seconds)+' sec</span><span>'+esc(plan.target_age||"Children")+'</span><span>'+esc(plan.aspect_ratio)+'</span><span>'+esc(plan.visual_style||"Storybook")+'</span></div></div></div><p class="ft-logline"><b>Story lesson:</b> '+esc(plan.moral)+'</p><h2 style="margin:22px 0 10px">Character bible</h2><div class="ft-cast">'+cast+'</div><h2 style="margin:22px 0 10px">Storyboard · '+(plan.scenes||[]).length+' scenes</h2>'+scenes+'<div class="ft-actions"><button class="ft-btn" id="ftCopy">Copy storyboard JSON</button></div>';
+    $("ftCopy").onclick=async function(){try{await navigator.clipboard.writeText(JSON.stringify(currentPlan,null,2));status("Storyboard JSON copied.");}catch(e){status("Clipboard unavailable in this browser.",true);}};
+  }
+  $("ftGenerate").onclick=async function(){
+    const idea=$("ftIdea").value.trim();
+    if(idea.length<8){status("Please describe your story idea in a little more detail.",true);return;}
+    const btn=$("ftGenerate");btn.disabled=true;btn.innerHTML='<span class="ft-loading"></span>Writing your story…';status("Building the story arc, characters and scene prompts…");
+    try{
+      const res=await fetch("/studio/api/fairytale/plan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idea,duration:Number($("ftDuration").value),aspect_ratio:$("ftAspect").value,style:$("ftStyle").value})});
+      const data=await res.json();
+      if(!res.ok)throw new Error((data.error&&data.error.message)||"Storyboard generation failed.");
+      render(data.plan);status("Storyboard ready. Review the character bible and scene prompts before production.");
+    }catch(e){status(e.message||"Something went wrong.",true);}
+    finally{btn.disabled=false;btn.textContent="Create storyboard";}
+  };
+  $("ftClear").onclick=function(){$("ftIdea").value="";$("ftOutput").innerHTML='<div class="ft-empty">Your story bible and scene-by-scene storyboard will appear here.</div>';currentPlan=null;status("");};
+})();
+</script>
+<script src="/js/shell.js"></script>
+</body></html>
