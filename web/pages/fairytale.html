@@ -142,7 +142,7 @@
     finally{btn.disabled=false;btn.textContent="Create storyboard";}
   };
   $("ftClear").onclick=function(){$("ftIdea").value="";$("ftOutput").innerHTML='<div class="ft-empty">Your story bible and scene-by-scene storyboard will appear here.</div>';currentPlan=null;status("");};
-  try{const pending=localStorage.getItem("oh-fairytale-production");if(pending){$("ftProductionStatus")?.textContent="Resuming your previous production…";pollProduction(Number(pending)).catch(e=>{const el=$("ftProductionStatus");if(el){el.textContent=e.message||"Could not resume production.";el.classList.add("err");}});}}catch(e){}
+  try{const pending=localStorage.getItem("oh-fairytale-production");if(pending){$("ftOutput").innerHTML='<h2>Resuming episode production</h2><div class="ft-status" id="ftProductionStatus">Checking the saved render job…</div><div id="ftProductionResult"></div>';pollProduction(Number(pending)).catch(e=>{const el=$("ftProductionStatus");if(el){el.textContent=e.message||"Could not resume production.";el.classList.add("err");}});}}catch(e){}
 })();
 </script>
 <script src="/js/shell.js"></script>
