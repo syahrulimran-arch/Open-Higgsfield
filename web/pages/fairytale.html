@@ -60,7 +60,7 @@
 <div class="umenu" id="ohMenu" role="menu"><button type="button" class="um-item" onclick="ohToggleTheme()"><span>Toggle theme</span></button><a class="um-item" href="/settings"><span>Settings</span></a></div>
 <main><div class="topbar"><a class="vn-brand" href="/studio">Open Higgsfield</a><nav class="vnav"><a class="vn-item" href="/studio?kind=image">Image</a><a class="vn-item" href="/studio?kind=video">Video</a><a class="vn-item" href="/studio/agent">AI Agent</a><a class="vn-item" href="/shorts-studio">Shorts</a><a class="vn-item" href="/faceless-studio">Faceless</a><a class="vn-item" href="/fairytale-studio" aria-current="page">Fairytale</a></nav></div>
 <div class="content"><div class="ft">
-<header class="ft-hero"><div><div class="ft-kicker">A little magic, frame by frame</div><h1>Children's Fairytale Studio</h1><div class="ft-lead">Turn a simple idea into an animation-ready story bible and storyboard. Build memorable characters, shape the emotional arc, and get scene-by-scene visual and motion prompts.</div></div><div class="ft-chip">Story planner · 1–5 min</div></header>
+<header class="ft-hero"><div><div class="ft-kicker">A little magic, frame by frame</div><h1>Children's Fairytale Studio</h1><div class="ft-lead">Turn a simple idea into a story bible and storyboard, then create an animated episode with AI-generated scene clips, narration and a finished MP4.</div></div><div class="ft-chip">Story planner · AI animation · 1–5 min</div></header>
 <div class="ft-layout">
 <section class="ft-panel">
 <h2>Start a new fairytale</h2>
@@ -68,10 +68,11 @@
 <textarea id="ftIdea" maxlength="3000" placeholder="Three little ducklings follow a trail of glowing fireflies and discover a hidden pond. Along the way, they learn to help one another..."></textarea>
 <div class="ft-row"><div><label class="ft-label" for="ftDuration">Target runtime</label><select id="ftDuration"><option value="60">1 minute</option><option value="180">3 minutes</option><option value="300" selected>5 minutes</option></select></div><div><label class="ft-label" for="ftAspect">Format</label><select id="ftAspect"><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option></select></div></div>
 <label class="ft-label" for="ftStyle">Animation look</label><select id="ftStyle"><option value="storybook-3d">3D animated storybook</option><option value="watercolor">Watercolour picture book</option><option value="clay">Stop-motion clay</option><option value="anime">Gentle anime</option></select>
+<label class="ft-label" for="ftProductionMode">Animation engine</label><select id="ftProductionMode"><option value="ai_video" selected>AI-generated motion clips · recommended</option><option value="illustrated">Illustrated frames with camera motion · lower cost</option></select>
 <div class="ft-row"><div><label class="ft-label" for="ftResolution">Render resolution</label><select id="ftResolution"><option value="480p">480p · faster</option><option value="720p" selected>720p · recommended</option><option value="1080p">1080p · highest</option></select></div><div><label class="ft-label" for="ftVoice">Narrator voice</label><select id="ftVoice"><option value="fable" selected>Fable · storyteller</option><option value="nova">Nova · warm</option><option value="shimmer">Shimmer · gentle</option><option value="onyx">Onyx · deep</option><option value="alloy">Alloy · neutral</option></select></div></div>
 <div class="ft-actions"><button class="ft-btn" id="ftGenerate">Create storyboard</button><button class="ft-btn secondary" id="ftClear">Clear</button></div>
 <div class="ft-status" id="ftStatus" role="status" aria-live="polite"></div>
-<div class="ft-note">Storyboard generation and episode rendering use your configured AI provider and may incur usage charges. Review your story before choosing Produce episode. Rendering creates scene illustrations, spoken narration, and an assembled MP4 with gentle camera motion.</div>
+<div class="ft-note">Storyboard, image, AI video and voice generation use your configured providers and may incur usage charges. AI animation generates a video clip for each scene, guided by its storyboard keyframe, then synchronizes the clips with narration. The illustrated option uses still frames with camera motion at lower cost. Review your storyboard before producing.</div>
 </section>
 <section class="ft-panel" id="ftOutput"><div class="ft-empty">Your story bible and scene-by-scene storyboard will appear here.<br/>Start with a premise, a character, or a lesson you want the story to share.</div></section>
 </div></div></div></main>
@@ -99,18 +100,19 @@
     out.textContent="Preparing your episode. This can take several minutes and uses image and voice generation.";
     result.innerHTML="";
     try{
-      const res=await fetch("/studio/api/fairytale/produce",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan:currentPlan,resolution:$("ftResolution").value,voice:$("ftVoice").value})});
+      const res=await fetch("/studio/api/fairytale/produce",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan:currentPlan,resolution:$("ftResolution").value,voice:$("ftVoice").value,production_mode:$("ftProductionMode").value})});
       const data=await res.json();
       if(!res.ok)throw new Error((data.error&&data.error.message)||"Could not start episode rendering.");
       const id=data.production.id;
-      out.textContent="Episode queued. Generating scene illustrations and narration…";
+      try{localStorage.setItem("oh-fairytale-production",String(id));}catch(e){}
+      out.textContent=$("ftProductionMode").value==="ai_video"?"Episode queued. Generating storyboard frames, AI motion clips and narration…":"Episode queued. Generating scene illustrations and narration…";
       await pollProduction(id);
     }catch(e){out.textContent=e.message||"Episode rendering failed.";out.classList.add("err");}
     finally{btn.disabled=false;btn.textContent="Produce episode · "+Math.round(currentPlan.runtime_seconds/60)+" min";}
   }
   async function pollProduction(id){
     const out=$("ftProductionStatus"), result=$("ftProductionResult");
-    for(let i=0;i<240;i++){
+    for(let i=0;i<540;i++){
       await new Promise(resolve=>setTimeout(resolve,5000));
       const res=await fetch("/studio/api/fairytale/productions/"+id);
       const data=await res.json();
@@ -118,11 +120,12 @@
       const p=data.production||{};
       out.textContent=(p.stage||"Rendering")+" · "+(p.progress||0)+"%";
       if(p.status==="completed"){
+        try{localStorage.removeItem("oh-fairytale-production");}catch(e){}
         out.textContent="Your fairytale episode is ready.";
         result.innerHTML='<video controls playsinline preload="metadata" style="width:100%;margin-top:16px;border-radius:12px;background:#000" poster="'+esc(p.poster_url||"")+'"><source src="'+esc(p.video_url)+'" type="video/mp4"></video><p class="ft-actions"><a class="ft-btn" style="text-decoration:none" href="'+esc(p.video_url)+'" target="_blank" rel="noopener">Open finished MP4</a></p>';
         return;
       }
-      if(p.status==="failed")throw new Error(p.error||"Episode rendering failed.");
+      if(p.status==="failed"){try{localStorage.removeItem("oh-fairytale-production");}catch(e){}throw new Error(p.error||"Episode rendering failed.");}
     }
     throw new Error("Rendering is taking longer than expected. Your job may still be running; reload the page and check the job status.");
   }
@@ -139,6 +142,7 @@
     finally{btn.disabled=false;btn.textContent="Create storyboard";}
   };
   $("ftClear").onclick=function(){$("ftIdea").value="";$("ftOutput").innerHTML='<div class="ft-empty">Your story bible and scene-by-scene storyboard will appear here.</div>';currentPlan=null;status("");};
+  try{const pending=localStorage.getItem("oh-fairytale-production");if(pending){$("ftProductionStatus")?.textContent="Resuming your previous production…";pollProduction(Number(pending)).catch(e=>{const el=$("ftProductionStatus");if(el){el.textContent=e.message||"Could not resume production.";el.classList.add("err");}});}}catch(e){}
 })();
 </script>
 <script src="/js/shell.js"></script>
