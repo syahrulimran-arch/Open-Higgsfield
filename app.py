@@ -43,7 +43,7 @@ log = logging.getLogger("open-higgsfield")
 NEEDS_KEY = re.compile(
     r"^POST /studio/api/(generate/(lipsync|face-swap|face-swap-photo|ai-influencer)|pet-lipsync/(tts|song)|voices|voice-changer/convert|music/generate"
     r"|agent/sessions(/\d+/messages)?|ads/(generate|avatars/generate)|marketing/generate|shorts/(generate|script)"
-    r"|faceless/(reference|channels(/\d+/(topics|episodes))?))$"
+    r"|faceless/(reference|channels(/\\d+/(topics|episodes))?)|fairytale/plan)$"
     r"|^GET /studio/api/shorts/voice-preview$")
 
 # ── videos ───────────────────────────────────────────────────────────────────────────────
