@@ -120,12 +120,27 @@ async def fairytale_plan(request: Request):
         scenes = plan["scenes"][:scene_count]
         if len(scenes) != scene_count:
             raise ValueError("The storyboard did not contain the requested number of scenes. Please try again.")
-        for i, scene in enumerate(scenes, 1):
+        raw_durations = [max(1, int(scene.get("duration_seconds") or duration // scene_count))
+                         for scene in scenes]
+        raw_total = sum(raw_durations)
+        normalized = [max(1, round(value * duration / raw_total)) for value in raw_durations]
+        # Distribute rounding drift while keeping every scene at least one second.
+        drift = duration - sum(normalized)
+        while drift:
+            if drift > 0:
+                idx = max(range(len(normalized)), key=normalized.__getitem__)
+                normalized[idx] += 1
+                drift -= 1
+            else:
+                candidates = [i for i, value in enumerate(normalized) if value > 1]
+                if not candidates:
+                    break
+                idx = max(candidates, key=normalized.__getitem__)
+                normalized[idx] -= 1
+                drift += 1
+        for i, (scene, seconds) in enumerate(zip(scenes, normalized), 1):
             scene["number"] = i
-            scene["duration_seconds"] = max(1, int(scene.get("duration_seconds") or duration // scene_count))
-        # Correct rounding drift so the timeline always matches the selected runtime.
-        total = sum(s["duration_seconds"] for s in scenes)
-        scenes[-1]["duration_seconds"] = max(1, scenes[-1]["duration_seconds"] + duration - total)
+            scene["duration_seconds"] = seconds
         plan["scenes"] = scenes
         plan["runtime_seconds"] = duration
         plan["aspect_ratio"] = aspect
