@@ -778,8 +778,24 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
     try:
         ch, style, aspect = ctx["channel"], ctx["style"], ctx["aspect"]
         await upd(stage="script", progress=3)
-        title, scenes = await _plan_scenes(api_user, channel=ch, topic=ctx["topic"], style=style,
-                                           duration_secs=ctx["duration_secs"], upload_text=ctx["upload_text"])
+        if ctx.get("storyboard"):
+            title = _clean(ctx["storyboard"].get("title") or ctx["topic"], 120)
+            scenes = []
+            for item in ctx["storyboard"].get("scenes") or []:
+                narration = _clean(item.get("narration") or "", 1800)
+                if not narration:
+                    continue
+                visual = _clean(
+                    " ".join(str(item.get(k) or "") for k in ("visual_description", "image_prompt", "camera")),
+                    1800,
+                )
+                scenes.append({"narration": narration, "visual": visual or narration})
+            if not scenes:
+                raise RuntimeError("the saved storyboard has no usable narration scenes")
+            scenes = scenes[:MAX_SCENES]
+        else:
+            title, scenes = await _plan_scenes(api_user, channel=ch, topic=ctx["topic"], style=style,
+                                               duration_secs=ctx["duration_secs"], upload_text=ctx["upload_text"])
         n = len(scenes)
         await upd(title=title, scenes=scenes, stage="images", progress=10)
 
