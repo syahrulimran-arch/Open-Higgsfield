@@ -879,6 +879,14 @@ def _progress(ep_id: int, stage: str, pct: int) -> None:
     faceless_store.update_episode(ep_id, stage=stage, progress=min(99, max(0, pct)))
 
 
+def _image_asset_format(content: bytes) -> tuple[str, str]:
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    return ".png", "image/png"
+
+
 async def _store_asset(user_id: int, content: bytes, filename: str, ctype: str) -> str:
     if await asyncio.to_thread(asset_quota.over_quota, user_id, len(content)):
         key, _ = await asyncio.to_thread(r2_uploads.upload_generated_media, content, filename, ctype)
@@ -924,7 +932,7 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
         await upd(title=title, scenes=scenes, stage="images", progress=10)
 
         provider = ctx["provider"]
-        character_reference_urls: list[str] = []
+        character_reference_key: Optional[str] = None
         if ctx.get("production_mode") == "ai_video":
             characters = (ctx.get("storyboard") or {}).get("characters") or []
             if characters:
@@ -950,11 +958,9 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
                     )
                     if cast_image:
                         try:
-                            cast_key = await _store_asset(
-                                ctx["user_id"], cast_image, "fairytale-character-reference.png", "image/png"
-                            )
-                            character_reference_urls.append(
-                                r2_uploads.presigned_url_for_key(cast_key, expires_in=3600)
+                            cast_ext, cast_type = _image_asset_format(cast_image)
+                            character_reference_key = await _store_asset(
+                                ctx["user_id"], cast_image, "fairytale-character-reference" + cast_ext, cast_type
                             )
                         except Exception:
                             log.warning("could not store fairytale character reference sheet", exc_info=True)
@@ -999,11 +1005,18 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
                 nonlocal vdone
                 async with vsem:
                     try:
-                        key = await _store_asset(ctx["user_id"], imgs[i], f"fairytale-scene-{i + 1}.png", "image/png")
+                        image_ext, image_type = _image_asset_format(imgs[i])
+                        key = await _store_asset(
+                            ctx["user_id"], imgs[i], f"fairytale-scene-{i + 1}" + image_ext, image_type
+                        )
                         image_url = r2_uploads.presigned_url_for_key(key, expires_in=3600)
+                        character_refs = (
+                            [r2_uploads.presigned_url_for_key(character_reference_key, expires_in=3600)]
+                            if character_reference_key else []
+                        )
                         clip, err = await _assemble_scene_video(
                             api_user, provider, style, aspect, ctx["resolution"], scenes[i], image_url,
-                            character_reference_urls,
+                            character_refs,
                         )
                         if clip:
                             path = os.path.join(work, f"motion{i:02d}.mp4")
