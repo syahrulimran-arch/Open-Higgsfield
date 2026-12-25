@@ -933,7 +933,9 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
 
         provider = ctx["provider"]
         character_reference_key: Optional[str] = None
-        if ctx.get("production_mode") == "ai_video":
+        video_provider = ctx.get("video_provider") or {}
+        if (ctx.get("production_mode") == "ai_video"
+                and "reference_to_video" in (video_provider.get("modes") or [])):
             characters = (ctx.get("storyboard") or {}).get("characters") or []
             if characters:
                 cast_lines = []
