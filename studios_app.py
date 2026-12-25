@@ -10,7 +10,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).parent / "studios"))
 
 from gateway import ads_store, agent_store, faceless_store, marketing_store, shorts_store  # noqa: E402
-from gateway.studio import (agent_routes, ads_studio, elements, faceless_studio, marketing_studio,  # noqa: E402,F401
+from gateway.studio import (agent_routes, ads_studio, elements, faceless_studio, fairytale_studio, marketing_studio,  # noqa: E402,F401
                             shorts_studio)
 from gateway.studio._router import router  # noqa: E402
 

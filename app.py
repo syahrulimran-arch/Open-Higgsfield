@@ -43,7 +43,7 @@ log = logging.getLogger("open-higgsfield")
 NEEDS_KEY = re.compile(
     r"^POST /studio/api/(generate/(lipsync|face-swap|face-swap-photo|ai-influencer)|pet-lipsync/(tts|song)|voices|voice-changer/convert|music/generate"
     r"|agent/sessions(/\d+/messages)?|ads/(generate|avatars/generate)|marketing/generate|shorts/(generate|script)"
-    r"|faceless/(reference|channels(/\d+/(topics|episodes))?))$"
+    r"|faceless/(reference|channels(/\d+/(topics|episodes))?)|fairytale/(plan|produce))$"
     r"|^GET /studio/api/shorts/voice-preview$")
 
 # ── videos ───────────────────────────────────────────────────────────────────────────────
@@ -749,6 +749,11 @@ async def shorts_page():
 @app.get("/faceless-studio/{channel_id:int}")
 async def faceless_page(channel_id: int = 0):
     return page("pages/faceless.html")
+
+
+@app.get("/fairytale-studio")
+async def fairytale_page():
+    return page("pages/fairytale.html")
 
 
 @app.get("/samples/shorts-preset-{number:int}.mp4")

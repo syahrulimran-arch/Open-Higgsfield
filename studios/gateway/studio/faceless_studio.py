@@ -25,8 +25,10 @@ from gateway.server._shared import _UnsafeURLError, _assert_public_http_url, _ex
 from gateway.server.audio import audio_speech
 from gateway.server.chat import chat_completions
 from gateway.server.images import images_unified
+from gateway.server.video import _supports_task_pin, _video_caps, videos_create, videos_status
 
 from ._router import router
+from .ads_studio import _VIDEO_PREFS
 from .core import _ShimRequest, _auth_err, _catalog, _current_org_id, _gate, _json_body, _unverified_err
 from .elements import _element_media_url, _platform_preset_media_url
 from .pet_lipsync import _TTS_PRESET_VOICES, _TTS_VOICE_PREVIEW_KEYS
@@ -133,6 +135,111 @@ _NARRATOR_IDS = ("onyx", "nova", "alloy", "echo", "fable", "shimmer", "sage", "m
 _DEFAULT_VOICE = {"model": "tts-1", "voice": "onyx", "label": "Onyx"}
 
 _IMAGE_T2I_PREFS = ("seedream55", "seedream50pro", "seedream50lite")
+
+_VIDEO_TIMEOUT_S = 20 * 60
+_VIDEO_POLL_S = 6
+_VIDEO_CONCURRENCY = 2
+
+
+def _fairytale_video_provider() -> Optional[dict]:
+    catalog = _catalog("video")
+    by_key = {g["key"]: g for g in catalog}
+    providers = [p for key in _VIDEO_PREFS for p in (by_key.get(key) or {}).get("providers", [])]
+    # Prefer image-conditioned video, but tolerate providers whose capability
+    # endpoint is temporarily unavailable or returns an incomplete schema.
+    for p in providers:
+        if "reference_to_video" not in (p.get("modes") or []):
+            continue
+        try:
+            refs = getattr(_video_caps(p["slug"]), "refs", None) or {}
+            if int(refs.get("images") or 0) > 0:
+                return p
+        except Exception:
+            log.debug("video reference capabilities unavailable for %s", p.get("slug"), exc_info=True)
+    return next((p for p in providers if "text_to_video" in (p.get("modes") or [])), None)
+
+
+def _fairytale_clip_duration(provider: dict, target: int) -> int:
+    values = []
+    for value in (provider.get("durations") or []):
+        try:
+            values.append(int(float(value)))
+        except (TypeError, ValueError):
+            continue
+    return min(values, key=lambda value: (abs(value - target), value)) if values else max(5, min(15, target))
+
+
+async def _scene_video(api_user: dict, provider: dict, image_url: str, scene: dict,
+                       style: dict, aspect: str, resolution: str,
+                       character_reference_urls: Optional[list[str]] = None) -> tuple[Optional[bytes], Optional[str]]:
+    target = max(1, int(scene.get("duration_seconds") or 5))
+    clip_secs = _fairytale_clip_duration(provider, target)
+    prompt = (f"{scene.get('motion_prompt') or scene.get('visual_description') or scene.get('visual') or ''}. "
+              f"Visual continuity: {scene.get('image_prompt') or scene.get('visual_description') or scene.get('visual') or ''}. "
+              f"Style: {style['direction']}. Create a polished, family-friendly animated storybook shot. "
+              "Keep character identity, clothing, proportions, colors and environment consistent with the reference image. "
+              "Use gentle purposeful character movement, natural secondary motion and cinematic camera movement. "
+              "No cuts, no subtitles, no text, no logos, no watermark.")[:3800]
+    body: dict[str, Any] = {"model": provider["slug"], "prompt": prompt, "aspect_ratio": aspect,
+                            "duration_secs": clip_secs}
+    resolutions = provider.get("resolutions") or []
+    if resolution in resolutions:
+        body["resolution"] = resolution
+    elif provider.get("default_resolution"):
+        body["resolution"] = provider["default_resolution"]
+    refs = {}
+    if "reference_to_video" in (provider.get("modes") or []):
+        try:
+            refs = getattr(_video_caps(provider["slug"]), "refs", None) or {}
+        except Exception:
+            log.debug("video reference capabilities unavailable for %s", provider.get("slug"), exc_info=True)
+    max_images = max(0, int(refs.get("images") or 0))
+    if max_images:
+        # Character design is the primary reference; preserve the scene keyframe
+        # as an additional reference when the provider accepts more than one.
+        urls = list(character_reference_urls or [])[:max_images]
+        if len(urls) < max_images and image_url not in urls:
+            urls.append(image_url)
+        if urls:
+            body["input_references"] = [
+                {"type": "image_url", "image_url": {"url": url}} for url in urls
+            ]
+        if _supports_task_pin(provider["slug"], "reference"):
+            body["task_type"] = "reference"
+    bg = BackgroundTasks()
+    try:
+        status, data = _resp_json(await videos_create(_ShimRequest(body, api_user), bg))
+    finally:
+        await bg()
+    if status >= 400 or not data.get("id"):
+        return None, _err_message(data, "AI video generation could not be started")
+    video_id = str(data["id"])
+    deadline = asyncio.get_running_loop().time() + _VIDEO_TIMEOUT_S
+    while asyncio.get_running_loop().time() < deadline:
+        await asyncio.sleep(_VIDEO_POLL_S)
+        status, result = _resp_json(await videos_status(video_id, _ShimRequest({}, api_user)))
+        if status >= 400:
+            continue
+        state = str(result.get("status") or "").lower()
+        if state in ("failed", "error", "cancelled"):
+            return None, _err_message(result, "AI video generation failed")
+        if state in ("completed", "succeeded"):
+            urls = _extract_media_urls(result)
+            if not urls:
+                return None, "the video model completed without returning a playable clip"
+            try:
+                return await _fetch_bytes(urls[0]), None
+            except Exception as exc:
+                return None, f"couldn't download the generated video ({exc})"
+    return None, "AI video generation timed out while waiting for the provider"
+
+
+async def _assemble_scene_video(api_user: dict, provider: dict, style: dict, aspect: str,
+                                resolution: str, scene: dict, image_url: str,
+                                character_reference_urls: Optional[list[str]] = None) -> tuple[Optional[bytes], Optional[str]]:
+    return await _scene_video(api_user, provider, image_url, scene, style, aspect, resolution,
+                              character_reference_urls)
+
 
 
 def _err(status: int, message: str, typ: str = "invalid_request_error") -> JSONResponse:
@@ -725,13 +832,22 @@ async def _assemble(work: str, aspect: str, resolution: str, scenes: list[dict])
             dur = sc["secs"] + 0.4
             frames = int(round(dur * 30))
             seg = os.path.join(work, f"seg{i:02d}.mp4")
-            vf = (f"scale={pw}:{ph}:force_original_aspect_ratio=increase,crop={pw}:{ph},"
-                  f"{_zoompan(_MOTIONS[i % len(_MOTIONS)], frames, w, h)},format=yuv420p")
-            rc, out = await _run(
-                "ffmpeg", "-hide_banner", "-nostdin", "-y", "-i", sc["img_path"], "-i", sc["audio_path"],
-                "-vf", vf, "-af", "aresample=44100,aformat=channel_layouts=stereo,apad", "-t", f"{dur:.3f}",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-r", "30", "-c:a", "aac", "-b:a", "128k",
-                "-movflags", "+faststart", seg)
+            vf_base = f"scale={pw}:{ph}:force_original_aspect_ratio=increase,crop={pw}:{ph},fps=30,format=yuv420p"
+            if sc.get("video_path"):
+                # Loop the generated shot if its provider duration is shorter than the storyboard scene.
+                rc, out = await _run(
+                    "ffmpeg", "-hide_banner", "-nostdin", "-y", "-stream_loop", "-1", "-i", sc["video_path"],
+                    "-i", sc["audio_path"], "-vf", vf_base, "-map", "0:v:0", "-map", "1:a:0",
+                    "-af", "aresample=44100,aformat=channel_layouts=stereo,apad", "-t", f"{dur:.3f}",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-r", "30", "-c:a", "aac",
+                    "-b:a", "128k", "-movflags", "+faststart", seg)
+            else:
+                vf = vf_base.replace(",fps=30", "") + f",{_zoompan(_MOTIONS[i % len(_MOTIONS)], frames, w, h)},fps=30"
+                rc, out = await _run(
+                    "ffmpeg", "-hide_banner", "-nostdin", "-y", "-i", sc["img_path"], "-i", sc["audio_path"],
+                    "-vf", vf, "-af", "aresample=44100,aformat=channel_layouts=stereo,apad", "-t", f"{dur:.3f}",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-r", "30", "-c:a", "aac",
+                    "-b:a", "128k", "-movflags", "+faststart", seg)
             if rc != 0 or not os.path.exists(seg):
                 raise RuntimeError("video assembly failed: " + out.decode(errors="replace")[-300:])
             segs.append(seg)
@@ -763,6 +879,14 @@ def _progress(ep_id: int, stage: str, pct: int) -> None:
     faceless_store.update_episode(ep_id, stage=stage, progress=min(99, max(0, pct)))
 
 
+def _image_asset_format(content: bytes) -> tuple[str, str]:
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    return ".png", "image/png"
+
+
 async def _store_asset(user_id: int, content: bytes, filename: str, ctype: str) -> str:
     if await asyncio.to_thread(asset_quota.over_quota, user_id, len(content)):
         key, _ = await asyncio.to_thread(r2_uploads.upload_generated_media, content, filename, ctype)
@@ -778,12 +902,72 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
     try:
         ch, style, aspect = ctx["channel"], ctx["style"], ctx["aspect"]
         await upd(stage="script", progress=3)
-        title, scenes = await _plan_scenes(api_user, channel=ch, topic=ctx["topic"], style=style,
-                                           duration_secs=ctx["duration_secs"], upload_text=ctx["upload_text"])
+        if ctx.get("storyboard"):
+            title = _clean(ctx["storyboard"].get("title") or ctx["topic"], 120)
+            scenes = []
+            characters = ctx["storyboard"].get("characters") or []
+            character_bible = " ".join(
+                f"{_clean(c.get('name'), 80)}: {_clean(c.get('consistency_prompt') or c.get('appearance'), 420)}"
+                for c in characters if isinstance(c, dict)
+            )[:1400]
+            for item in ctx["storyboard"].get("scenes") or []:
+                narration = _clean(item.get("narration") or "", 1800)
+                if not narration:
+                    continue
+                visual = _clean(
+                    " ".join(str(item.get(k) or "") for k in ("visual_description", "image_prompt", "camera")),
+                    1800,
+                )
+                if character_bible:
+                    visual = _clean(f"{visual}. Character identity guide: {character_bible}", 3200)
+                scenes.append({"narration": narration, "visual": visual or narration,
+                                "duration_seconds": max(1, int(item.get("duration_seconds") or 1))})
+            if not scenes:
+                raise RuntimeError("the saved storyboard has no usable narration scenes")
+            scenes = scenes[:MAX_SCENES]
+        else:
+            title, scenes = await _plan_scenes(api_user, channel=ch, topic=ctx["topic"], style=style,
+                                               duration_secs=ctx["duration_secs"], upload_text=ctx["upload_text"])
         n = len(scenes)
         await upd(title=title, scenes=scenes, stage="images", progress=10)
 
         provider = ctx["provider"]
+        character_reference_key: Optional[str] = None
+        video_provider = ctx.get("video_provider") or {}
+        if (ctx.get("production_mode") == "ai_video"
+                and "reference_to_video" in (video_provider.get("modes") or [])):
+            characters = (ctx.get("storyboard") or {}).get("characters") or []
+            if characters:
+                cast_lines = []
+                for character in characters[:8]:
+                    if not isinstance(character, dict):
+                        continue
+                    cast_lines.append(
+                        f"{_clean(character.get('name'), 80)} ({_clean(character.get('role'), 80)}): "
+                        f"{_clean(character.get('consistency_prompt') or character.get('appearance'), 500)}"
+                    )
+                if cast_lines:
+                    cast_prompt = (
+                        "Create a professional visual character reference sheet for this original children's "
+                        "storybook animation cast. Show every character as a clear, separate, full-body design "
+                        "in a clean lineup, with consistent scale, readable silhouettes, distinctive clothing, "
+                        "colors, facial features and proportions. Keep the background simple and neutral. "
+                        "No labels, words, typography, panels, borders or logos. Character designs: "
+                        + " | ".join(cast_lines)
+                    )
+                    cast_image, cast_error = await _scene_image(
+                        api_user, provider, style, aspect, {"visual": cast_prompt}
+                    )
+                    if cast_image:
+                        try:
+                            cast_ext, cast_type = _image_asset_format(cast_image)
+                            character_reference_key = await _store_asset(
+                                ctx["user_id"], cast_image, "fairytale-character-reference" + cast_ext, cast_type
+                            )
+                        except Exception:
+                            log.warning("could not store fairytale character reference sheet", exc_info=True)
+                    elif cast_error:
+                        log.warning("fairytale character reference sheet generation failed: %s", cast_error)
         sem = asyncio.Semaphore(IMAGE_CONCURRENCY)
         done = 0
         imgs: list[Optional[bytes]] = [None] * n
@@ -809,7 +993,55 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
             if imgs[i] is None:
                 imgs[i] = next((imgs[j] for d in range(1, n) for j in (i - d, i + d) if 0 <= j < n and imgs[j]), None)
 
-        await upd(stage="voice", progress=60)
+        video_paths: list[Optional[str]] = [None] * n
+        if ctx.get("production_mode") == "ai_video":
+            provider = ctx.get("video_provider")
+            if not provider:
+                raise RuntimeError("No compatible AI video model is available for this story.")
+            await upd(stage="animation", progress=60)
+            vsem = asyncio.Semaphore(_VIDEO_CONCURRENCY)
+            vdone = 0
+            video_errors: list[str] = []
+
+            async def one_video(i: int) -> None:
+                nonlocal vdone
+                async with vsem:
+                    try:
+                        image_ext, image_type = _image_asset_format(imgs[i])
+                        key = await _store_asset(
+                            ctx["user_id"], imgs[i], f"fairytale-scene-{i + 1}" + image_ext, image_type
+                        )
+                        image_url = r2_uploads.presigned_url_for_key(key, expires_in=3600)
+                        character_refs = (
+                            [r2_uploads.presigned_url_for_key(character_reference_key, expires_in=3600)]
+                            if character_reference_key else []
+                        )
+                        clip, err = await _assemble_scene_video(
+                            api_user, provider, style, aspect, ctx["resolution"], scenes[i], image_url,
+                            character_refs,
+                        )
+                        if clip:
+                            path = os.path.join(work, f"motion{i:02d}.mp4")
+                            with open(path, "wb") as handle:
+                                handle.write(clip)
+                            video_paths[i] = path
+                        elif err and not video_errors:
+                            video_errors.append(err)
+                    except Exception as exc:
+                        if not video_errors:
+                            video_errors.append(str(exc))
+                    finally:
+                        vdone += 1
+                        await asyncio.to_thread(_progress, ep_id, "animation",
+                                                60 + int(20 * vdone / n))
+
+            await asyncio.gather(*(one_video(i) for i in range(n)))
+            if not all(video_paths):
+                raise RuntimeError("AI animation failed: " + (video_errors[0] if video_errors else
+                                                               "one or more scenes did not return a video clip"))
+        else:
+            await upd(stage="voice", progress=60)
+
         vsem = asyncio.Semaphore(VOICE_CONCURRENCY)
         auds: list[Optional[bytes]] = [None] * n
         vdone = 0
@@ -826,13 +1058,11 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
                     if err and not verr:
                         verr.append(err)
                 vdone += 1
-                await asyncio.to_thread(_progress, ep_id, "voice", 60 + int(20 * vdone / n))
+                base = 80 if ctx.get("production_mode") == "ai_video" else 60
+                span = 2 if ctx.get("production_mode") == "ai_video" else 20
+                await asyncio.to_thread(_progress, ep_id, "voice", base + int(span * vdone / n))
 
-        await asyncio.gather(*(one_voice(i) for i in range(n)))
-        if not all(auds):
-            raise RuntimeError("narration failed: " + (verr[0] if verr else "the voice model returned no audio"))
-
-        await upd(stage="assemble", progress=82)
+        await upd(stage="assemble", progress=84 if ctx.get("production_mode") == "ai_video" else 82)
         plan = []
         for i in range(n):
             ip, ap = os.path.join(work, f"s{i:02d}.img"), os.path.join(work, f"s{i:02d}.audio")
@@ -840,7 +1070,9 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
                 f.write(imgs[i])
             with open(ap, "wb") as f:
                 f.write(auds[i])
-            plan.append({"img_path": ip, "audio_path": ap, "secs": await _audio_secs(ap, scenes[i]["narration"])})
+            target_secs = scenes[i].get("duration_seconds") if ctx.get("storyboard") else None
+            actual_secs = max(0.6, float(target_secs) - 0.4) if target_secs else await _audio_secs(ap, scenes[i]["narration"])
+            plan.append({"img_path": ip, "video_path": video_paths[i], "audio_path": ap, "secs": actual_secs})
         final, poster, secs = await _assemble(work, aspect, ctx["resolution"], plan)
         with open(final, "rb") as f:
             video = f.read()
