@@ -17,7 +17,7 @@ from .ads_studio import LLM_MODEL, LLM_TIMEOUT_S
 from .core import _ShimRequest, _auth_err, _current_org_id, _gate
 from .faceless_studio import (
     DEFAULT_RESOLUTION, MAX_PENDING_EPISODES, _DEFAULT_VOICE, _IMAGE_T2I_PREFS,
-    _STYLE_BY_ID, _episode_out, _pick_provider, _reap_orphans, _run_episode, _spawn,
+    _STYLE_BY_ID, _episode_out, _fairytale_video_provider, _pick_provider, _reap_orphans, _run_episode, _spawn,
 )
 
 log = logging.getLogger(__name__)
@@ -227,9 +227,16 @@ async def fairytale_produce(request: Request):
     pending = await asyncio.to_thread(faceless_store.count_pending, org_id)
     if pending >= MAX_PENDING_EPISODES:
         return _error(429, "There are already several episodes being rendered. Wait for one to finish.", "rate_limit_error")
+    production_mode = str(body.get("production_mode") or "ai_video")
+    if production_mode not in ("ai_video", "illustrated"):
+        production_mode = "ai_video"
     image_provider = _pick_provider("image", _IMAGE_T2I_PREFS, "text_to_image")
     if not image_provider:
         return _error(503, "No image-generation model is available right now.", "service_unavailable")
+    video_provider = _fairytale_video_provider() if production_mode == "ai_video" else None
+    if production_mode == "ai_video" and not video_provider:
+        return _error(503, "No compatible AI video-generation model is available. Choose illustrated mode or try again later.",
+                      "service_unavailable")
 
     api_user = auth_store.get_or_create_studio_key(user["id"], org_id)
     title = str(plan.get("title") or "Untitled fairytale").strip()[:120]
@@ -258,6 +265,7 @@ async def fairytale_produce(request: Request):
         "voice_model": _DEFAULT_VOICE["model"], "voice_id": voice_id,
         "provider": image_provider, "user_id": user["id"], "upload_text": "",
         "storyboard": {**plan, "scenes": clean_scenes},
+        "production_mode": production_mode, "video_provider": video_provider,
     }
     _spawn(_run_episode(episode["id"], api_user, ctx))
     return {"production": _episode_out(episode)}
