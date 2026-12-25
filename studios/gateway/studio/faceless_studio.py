@@ -789,7 +789,8 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
                     " ".join(str(item.get(k) or "") for k in ("visual_description", "image_prompt", "camera")),
                     1800,
                 )
-                scenes.append({"narration": narration, "visual": visual or narration})
+                scenes.append({"narration": narration, "visual": visual or narration,
+                                "duration_seconds": max(1, int(item.get("duration_seconds") or 1))})
             if not scenes:
                 raise RuntimeError("the saved storyboard has no usable narration scenes")
             scenes = scenes[:MAX_SCENES]
@@ -856,7 +857,9 @@ async def _run_episode(ep_id: int, api_user: dict, ctx: dict) -> None:
                 f.write(imgs[i])
             with open(ap, "wb") as f:
                 f.write(auds[i])
-            plan.append({"img_path": ip, "audio_path": ap, "secs": await _audio_secs(ap, scenes[i]["narration"])})
+            target_secs = scenes[i].get("duration_seconds") if ctx.get("storyboard") else None
+            actual_secs = max(0.6, float(target_secs) - 0.4) if target_secs else await _audio_secs(ap, scenes[i]["narration"])
+            plan.append({"img_path": ip, "audio_path": ap, "secs": actual_secs})
         final, poster, secs = await _assemble(work, aspect, ctx["resolution"], plan)
         with open(final, "rb") as f:
             video = f.read()
