@@ -97,7 +97,7 @@
     if(!currentPlan)return;
     const btn=$("ftProduce"), out=$("ftProductionStatus"), result=$("ftProductionResult");
     btn.disabled=true;btn.innerHTML='<span class="ft-loading"></span>Starting render…';
-    out.textContent="Preparing your episode. This can take several minutes and uses image and voice generation.";
+    out.textContent="Preparing your episode. AI video, image and voice generation may take several minutes and incur provider charges.";
     result.innerHTML="";
     try{
       const res=await fetch("/studio/api/fairytale/produce",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan:currentPlan,resolution:$("ftResolution").value,voice:$("ftVoice").value,production_mode:$("ftProductionMode").value})});
