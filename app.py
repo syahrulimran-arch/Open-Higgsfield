@@ -751,6 +751,11 @@ async def faceless_page(channel_id: int = 0):
     return page("pages/faceless.html")
 
 
+@app.get("/fairytale-studio")
+async def fairytale_page():
+    return page("pages/fairytale.html")
+
+
 @app.get("/samples/shorts-preset-{number:int}.mp4")
 async def shorts_preview(number: int):
     """Preset preview clips are large, so they are played from VideoRouter instead of being shipped with the app."""
