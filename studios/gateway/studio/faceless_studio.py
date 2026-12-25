@@ -197,11 +197,7 @@ async def _scene_video(api_user: dict, provider: dict, image_url: str, scene: di
     deadline = asyncio.get_running_loop().time() + _VIDEO_TIMEOUT_S
     while asyncio.get_running_loop().time() < deadline:
         await asyncio.sleep(_VIDEO_POLL_S)
-        poll_bg = BackgroundTasks()
-        try:
-            status, result = _resp_json(await videos_status(video_id, _ShimRequest({}, api_user)))
-        finally:
-            await poll_bg()
+        status, result = _resp_json(await videos_status(video_id, _ShimRequest({}, api_user)))
         if status >= 400:
             continue
         state = str(result.get("status") or "").lower()
