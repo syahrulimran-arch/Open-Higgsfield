@@ -12,12 +12,10 @@ from fastapi.responses import JSONResponse
 from auth import store as auth_store
 from gateway.server.chat import chat_completions
 from ._router import router
-from .core import _auth_err, _current_org_id, _gate
-from .core import _ShimRequest
+from .ads_studio import LLM_MODEL, LLM_TIMEOUT_S
+from .core import _ShimRequest, _auth_err, _current_org_id, _gate
 
 log = logging.getLogger(__name__)
-MODEL = "gpt-4o-mini"
-TIMEOUT_S = 90
 DURATIONS = {60: 4, 180: 8, 300: 12}
 STYLES = {
     "storybook-3d": "polished 3D animated storybook film, soft rounded shapes, expressive faces, tactile materials",
@@ -105,12 +103,12 @@ async def fairytale_plan(request: Request):
         f"Visual direction: {style}.\nProduce exactly {scene_count} scenes."
     )
     chat_body = {
-        "model": MODEL, "stream": False, "max_tokens": 6500,
+        "model": LLM_MODEL, "stream": False, "max_tokens": 9000,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}],
     }
     bg = BackgroundTasks()
     try:
-        resp = await asyncio.wait_for(chat_completions(_ShimRequest(chat_body, api_user), bg), TIMEOUT_S)
+        resp = await asyncio.wait_for(chat_completions(_ShimRequest(chat_body, api_user), bg), LLM_TIMEOUT_S)
         status, data = _content(resp)
         if status >= 400:
             message = ((data.get("error") or {}).get("message") or "Storyboard generation failed.")
