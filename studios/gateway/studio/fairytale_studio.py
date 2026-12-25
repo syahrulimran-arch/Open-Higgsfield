@@ -17,7 +17,7 @@ from .ads_studio import LLM_MODEL, LLM_TIMEOUT_S
 from .core import _ShimRequest, _auth_err, _current_org_id, _gate
 from .faceless_studio import (
     DEFAULT_RESOLUTION, MAX_PENDING_EPISODES, _DEFAULT_VOICE, _IMAGE_T2I_PREFS,
-    _STYLE_BY_ID, _episode_out, _pick_provider, _run_episode, _spawn,
+    _STYLE_BY_ID, _episode_out, _pick_provider, _reap_orphans, _run_episode, _spawn,
 )
 
 log = logging.getLogger(__name__)
@@ -251,6 +251,7 @@ async def fairytale_produce(request: Request):
         title=title, scenes=[{"narration": s["narration"], "visual": str(s.get("visual_description") or s.get("image_prompt") or "")[:1800]}
                              for s in clean_scenes],
     )
+    episode = await asyncio.to_thread(faceless_store.get_episode, org_id, episode["id"]) or episode
     ctx = {
         "channel": channel, "topic": title, "style": style, "aspect": aspect,
         "resolution": resolution, "duration_secs": duration,
@@ -270,4 +271,5 @@ async def fairytale_production_status(episode_id: int, request: Request):
     episode = await asyncio.to_thread(faceless_store.get_episode, _current_org_id(user), episode_id)
     if not episode:
         return _error(404, "Production job not found.")
+    episode = (await asyncio.to_thread(_reap_orphans, [episode]))[0]
     return {"production": _episode_out(episode)}
