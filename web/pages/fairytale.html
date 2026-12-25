@@ -68,9 +68,10 @@
 <textarea id="ftIdea" maxlength="3000" placeholder="Three little ducklings follow a trail of glowing fireflies and discover a hidden pond. Along the way, they learn to help one another..."></textarea>
 <div class="ft-row"><div><label class="ft-label" for="ftDuration">Target runtime</label><select id="ftDuration"><option value="60">1 minute</option><option value="180">3 minutes</option><option value="300" selected>5 minutes</option></select></div><div><label class="ft-label" for="ftAspect">Format</label><select id="ftAspect"><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option></select></div></div>
 <label class="ft-label" for="ftStyle">Animation look</label><select id="ftStyle"><option value="storybook-3d">3D animated storybook</option><option value="watercolor">Watercolour picture book</option><option value="clay">Stop-motion clay</option><option value="anime">Gentle anime</option></select>
+<div class="ft-row"><div><label class="ft-label" for="ftResolution">Render resolution</label><select id="ftResolution"><option value="480p">480p · faster</option><option value="720p" selected>720p · recommended</option><option value="1080p">1080p · highest</option></select></div><div><label class="ft-label" for="ftVoice">Narrator voice</label><select id="ftVoice"><option value="fable" selected>Fable · storyteller</option><option value="nova">Nova · warm</option><option value="shimmer">Shimmer · gentle</option><option value="onyx">Onyx · deep</option><option value="alloy">Alloy · neutral</option></select></div></div>
 <div class="ft-actions"><button class="ft-btn" id="ftGenerate">Create storyboard</button><button class="ft-btn secondary" id="ftClear">Clear</button></div>
 <div class="ft-status" id="ftStatus" role="status" aria-live="polite"></div>
-<div class="ft-note">Storyboard generation uses your configured AI provider and may incur model usage charges. Review the plan before generating media. This first version creates the story and production prompts; image/video rendering and timeline assembly are separate production steps.</div>
+<div class="ft-note">Storyboard generation and episode rendering use your configured AI provider and may incur usage charges. Review your story before choosing Produce episode. Rendering creates scene illustrations, spoken narration, and an assembled MP4 with gentle camera motion.</div>
 </section>
 <section class="ft-panel" id="ftOutput"><div class="ft-empty">Your story bible and scene-by-scene storyboard will appear here.<br/>Start with a premise, a character, or a lesson you want the story to share.</div></section>
 </div></div></div></main>
@@ -87,8 +88,43 @@
       const dialogue=(s.dialogue||[]).map(d=>'<p><b>'+esc(d.character)+':</b> '+esc(d.line)+'</p>').join("");
       return '<article class="ft-scene"><div class="ft-scene-top"><b>Scene '+esc(s.number)+': '+esc(s.title)+'</b><span class="ft-time">'+esc(s.duration_seconds)+' sec</span></div><p>'+esc(s.narration)+'</p>'+dialogue+'<p><b>Visual:</b> '+esc(s.visual_description)+'</p><p><b>Camera:</b> '+esc(s.camera)+'</p><p><b>Sound:</b> '+esc(s.sound_design)+'</p><details><summary>Image and motion prompts</summary><div class="ft-prompt"><b>Image prompt</b><br>'+esc(s.image_prompt)+'<br><br><b>Motion prompt</b><br>'+esc(s.motion_prompt)+'</div></details></article>';
     }).join("");
-    $("ftOutput").innerHTML='<div class="ft-result-head"><div><h2>'+esc(plan.title||"Untitled fairytale")+'</h2><div class="ft-logline">'+esc(plan.logline)+'</div><div class="ft-meta"><span>'+esc(plan.runtime_seconds)+' sec</span><span>'+esc(plan.target_age||"Children")+'</span><span>'+esc(plan.aspect_ratio)+'</span><span>'+esc(plan.visual_style||"Storybook")+'</span></div></div></div><p class="ft-logline"><b>Story lesson:</b> '+esc(plan.moral)+'</p><h2 style="margin:22px 0 10px">Character bible</h2><div class="ft-cast">'+cast+'</div><h2 style="margin:22px 0 10px">Storyboard · '+(plan.scenes||[]).length+' scenes</h2>'+scenes+'<div class="ft-actions"><button class="ft-btn" id="ftCopy">Copy storyboard JSON</button></div>';
+    $("ftOutput").innerHTML='<div class="ft-result-head"><div><h2>'+esc(plan.title||"Untitled fairytale")+'</h2><div class="ft-logline">'+esc(plan.logline)+'</div><div class="ft-meta"><span>'+esc(plan.runtime_seconds)+' sec</span><span>'+esc(plan.target_age||"Children")+'</span><span>'+esc(plan.aspect_ratio)+'</span><span>'+esc(plan.visual_style||"Storybook")+'</span></div></div></div><p class="ft-logline"><b>Story lesson:</b> '+esc(plan.moral)+'</p><h2 style="margin:22px 0 10px">Character bible</h2><div class="ft-cast">'+cast+'</div><h2 style="margin:22px 0 10px">Storyboard · '+(plan.scenes||[]).length+' scenes</h2>'+scenes+'<div class="ft-actions"><button class="ft-btn secondary" id="ftCopy">Copy storyboard JSON</button><button class="ft-btn" id="ftProduce">Produce episode · '+esc(Math.round(plan.runtime_seconds/60))+' min</button></div><div class="ft-status" id="ftProductionStatus" role="status" aria-live="polite"></div><div id="ftProductionResult"></div>';
     $("ftCopy").onclick=async function(){try{await navigator.clipboard.writeText(JSON.stringify(currentPlan,null,2));status("Storyboard JSON copied.");}catch(e){status("Clipboard unavailable in this browser.",true);}};
+    $("ftProduce").onclick=startProduction;
+  }
+  async function startProduction(){
+    if(!currentPlan)return;
+    const btn=$("ftProduce"), out=$("ftProductionStatus"), result=$("ftProductionResult");
+    btn.disabled=true;btn.innerHTML='<span class="ft-loading"></span>Starting render…';
+    out.textContent="Preparing your episode. This can take several minutes and uses image and voice generation.";
+    result.innerHTML="";
+    try{
+      const res=await fetch("/studio/api/fairytale/produce",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan:currentPlan,resolution:$("ftResolution").value,voice:$("ftVoice").value})});
+      const data=await res.json();
+      if(!res.ok)throw new Error((data.error&&data.error.message)||"Could not start episode rendering.");
+      const id=data.production.id;
+      out.textContent="Episode queued. Generating scene illustrations and narration…";
+      await pollProduction(id);
+    }catch(e){out.textContent=e.message||"Episode rendering failed.";out.classList.add("err");}
+    finally{btn.disabled=false;btn.textContent="Produce episode · "+Math.round(currentPlan.runtime_seconds/60)+" min";}
+  }
+  async function pollProduction(id){
+    const out=$("ftProductionStatus"), result=$("ftProductionResult");
+    for(let i=0;i<240;i++){
+      await new Promise(resolve=>setTimeout(resolve,5000));
+      const res=await fetch("/studio/api/fairytale/productions/"+id);
+      const data=await res.json();
+      if(!res.ok)throw new Error((data.error&&data.error.message)||"Could not check render status.");
+      const p=data.production||{};
+      out.textContent=(p.stage||"Rendering")+" · "+(p.progress||0)+"%";
+      if(p.status==="completed"){
+        out.textContent="Your fairytale episode is ready.";
+        result.innerHTML='<video controls playsinline preload="metadata" style="width:100%;margin-top:16px;border-radius:12px;background:#000" poster="'+esc(p.poster_url||"")+'"><source src="'+esc(p.video_url)+'" type="video/mp4"></video><p class="ft-actions"><a class="ft-btn" style="text-decoration:none" href="'+esc(p.video_url)+'" target="_blank" rel="noopener">Open finished MP4</a></p>';
+        return;
+      }
+      if(p.status==="failed")throw new Error(p.error||"Episode rendering failed.");
+    }
+    throw new Error("Rendering is taking longer than expected. Your job may still be running; reload the page and check the job status.");
   }
   $("ftGenerate").onclick=async function(){
     const idea=$("ftIdea").value.trim();
