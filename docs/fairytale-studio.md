@@ -21,7 +21,7 @@ After reviewing the storyboard, choose an animation engine, narrator and output 
 4. Synchronize the generated clips and narration, then assemble the MP4 and poster.
 5. Store the output and reference assets in the existing media library and expose a progress/status endpoint. The browser stores the active production id so polling can resume after a page refresh.
 
-The lower-cost **Illustrated frames with camera motion** mode retains the original still-image + FFmpeg pan/zoom workflow. AI video mode incurs video-model usage in addition to image and TTS usage. AI mode also creates a reusable cast reference sheet and supplies it to each scene's video generation when the selected provider accepts image references. Providers limited to one reference receive the cast sheet; providers accepting multiple references receive both the cast sheet and scene keyframe. Scene prompts also repeat the character bible as a textual continuity guide. A separate background-music/SFX mix is not yet implemented.
+The lower-cost **Illustrated frames with camera motion** mode retains the original still-image + FFmpeg pan/zoom workflow. AI video mode incurs video-model usage in addition to image and TTS usage. A separate background-music/SFX mix is not yet implemented.
 
 Generation uses the configured provider and can incur image and text-to-speech usage charges. The user must explicitly start the production job after reviewing the storyboard.
 
