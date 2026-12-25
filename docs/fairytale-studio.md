@@ -15,7 +15,7 @@ The studio creates original children's stories for 1-, 3-, and 5-minute episodes
 
 After reviewing the storyboard, choose an animation engine, narrator and output resolution, then select **Produce episode**. The default AI animation mode reuses Open Higgsfield's configured video-model catalog and generation/status APIs:
 
-1. Generate a cast reference sheet from the character bible, then generate one storyboard keyframe per scene.
+1. When the selected video model supports image references, generate a cast reference sheet from the character bible; then generate one storyboard keyframe per scene.
 2. Generate one AI video clip per scene. The cast sheet is supplied as a visual identity reference; the scene keyframe is also supplied when the provider accepts multiple image references. Scene prompts repeat the character bible as a text continuity guide. The provider's supported clip duration is selected for each scene; FFmpeg loops shorter clips to cover the full storyboard timing.
 3. Generate spoken narration for each scene.
 4. Synchronize the generated clips and narration, then assemble the MP4 and poster.
