@@ -15,13 +15,13 @@ The studio creates original children's stories for 1-, 3-, and 5-minute episodes
 
 After reviewing the storyboard, choose an animation engine, narrator and output resolution, then select **Produce episode**. The default AI animation mode reuses Open Higgsfield's configured video-model catalog and generation/status APIs:
 
-1. Generate one storyboard keyframe per scene.
-2. Generate one AI video clip per scene, using the keyframe as an image reference when the provider supports it. The provider's supported clip duration is selected for each scene; FFmpeg loops shorter clips to cover the full storyboard timing.
+1. Generate a cast reference sheet from the character bible, then generate one storyboard keyframe per scene.
+2. Generate one AI video clip per scene. The cast sheet is supplied as a visual identity reference; the scene keyframe is also supplied when the provider accepts multiple image references. Scene prompts repeat the character bible as a text continuity guide. The provider's supported clip duration is selected for each scene; FFmpeg loops shorter clips to cover the full storyboard timing.
 3. Generate spoken narration for each scene.
 4. Synchronize the generated clips and narration, then assemble the MP4 and poster.
-5. Store the output in the existing media library and expose a progress/status endpoint. The browser stores the active production id so polling can resume after a page refresh.
+5. Store the output and reference assets in the existing media library and expose a progress/status endpoint. The browser stores the active production id so polling can resume after a page refresh.
 
-The lower-cost **Illustrated frames with camera motion** mode retains the original still-image + FFmpeg pan/zoom workflow. AI video mode incurs video-model usage in addition to image and TTS usage. Character reference-sheet images and a separate background-music/SFX mix are not yet implemented.
+The lower-cost **Illustrated frames with camera motion** mode retains the original still-image + FFmpeg pan/zoom workflow. AI video mode incurs video-model usage in addition to image and TTS usage. AI mode also creates a reusable cast reference sheet and supplies it to each scene's video generation when the selected provider accepts image references. Providers limited to one reference receive the cast sheet; providers accepting multiple references receive both the cast sheet and scene keyframe. Scene prompts also repeat the character bible as a textual continuity guide. A separate background-music/SFX mix is not yet implemented.
 
 Generation uses the configured provider and can incur image and text-to-speech usage charges. The user must explicitly start the production job after reviewing the storyboard.
 
