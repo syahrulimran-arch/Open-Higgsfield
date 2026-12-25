@@ -10,10 +10,15 @@ from fastapi import BackgroundTasks, Request
 from fastapi.responses import JSONResponse
 
 from auth import store as auth_store
+from gateway import faceless_store
 from gateway.server.chat import chat_completions
 from ._router import router
 from .ads_studio import LLM_MODEL, LLM_TIMEOUT_S
 from .core import _ShimRequest, _auth_err, _current_org_id, _gate
+from .faceless_studio import (
+    DEFAULT_RESOLUTION, MAX_PENDING_EPISODES, _DEFAULT_VOICE, _IMAGE_T2I_PREFS,
+    _STYLE_BY_ID, _episode_out, _pick_provider, _run_episode, _spawn,
+)
 
 log = logging.getLogger(__name__)
 DURATIONS = {60: 4, 180: 8, 300: 12}
@@ -157,3 +162,112 @@ async def fairytale_plan(request: Request):
             await bg()
         except Exception:
             pass
+
+
+_PRODUCTION_STYLES = {
+    "storybook-3d": "3d-cartoon",
+    "watercolor": "watercolor",
+    "clay": "claymation",
+    "anime": "hand-drawn",
+}
+_PRODUCTION_VOICES = {"onyx", "nova", "alloy", "echo", "fable", "shimmer", "sage"}
+
+
+@router.post("/studio/api/fairytale/produce")
+async def fairytale_produce(request: Request):
+    """Render a reviewed storyboard using the existing image, TTS and FFmpeg pipeline."""
+    user = _gate(request)
+    if not user:
+        return _auth_err()
+    if auth_store.is_unverified_blocked(user):
+        return _error(403, "Verify your account before generating an episode.")
+
+    try:
+        body = await request.json()
+    except ValueError:
+        return _error(400, "Send a valid JSON request.")
+
+    plan = body.get("plan")
+    if not isinstance(plan, dict) or not isinstance(plan.get("scenes"), list):
+        return _error(400, "Create a storyboard before producing an episode.")
+    scenes = plan["scenes"]
+    if not 1 <= len(scenes) <= 30:
+        return _error(400, "An episode must contain between 1 and 30 scenes.")
+    clean_scenes = []
+    for scene in scenes:
+        if not isinstance(scene, dict):
+            continue
+        narration = str(scene.get("narration") or "").strip()[:1800]
+        if narration:
+            clean_scenes.append({**scene, "narration": narration})
+    if not clean_scenes:
+        return _error(400, "The storyboard has no narration to produce.")
+
+    try:
+        duration = int(plan.get("runtime_seconds") or sum(int(s.get("duration_seconds") or 0) for s in clean_scenes))
+    except (TypeError, ValueError):
+        duration = 0
+    if duration not in (60, 180, 300):
+        return _error(400, "Only 1-, 3-, and 5-minute storyboards can be produced.")
+    aspect = str(plan.get("aspect_ratio") or "16:9")
+    if aspect not in ("16:9", "9:16", "1:1"):
+        aspect = "16:9"
+    style_id = _PRODUCTION_STYLES.get(str(plan.get("style_id") or "storybook-3d"), "3d-cartoon")
+    style = _STYLE_BY_ID.get(style_id)
+    if not style:
+        return _error(503, "The selected animation style is unavailable.")
+    resolution = str(body.get("resolution") or DEFAULT_RESOLUTION)
+    if resolution not in ("480p", "720p", "1080p"):
+        resolution = DEFAULT_RESOLUTION
+    voice_id = str(body.get("voice") or _DEFAULT_VOICE["voice"])
+    if voice_id not in _PRODUCTION_VOICES:
+        voice_id = _DEFAULT_VOICE["voice"]
+
+    org_id = _current_org_id(user)
+    pending = await asyncio.to_thread(faceless_store.count_pending, org_id)
+    if pending >= MAX_PENDING_EPISODES:
+        return _error(429, "There are already several episodes being rendered. Wait for one to finish.", "rate_limit_error")
+    image_provider = _pick_provider("image", _IMAGE_T2I_PREFS, "text_to_image")
+    if not image_provider:
+        return _error(503, "No image-generation model is available right now.", "service_unavailable")
+
+    api_user = auth_store.get_or_create_studio_key(user["id"], org_id)
+    title = str(plan.get("title") or "Untitled fairytale").strip()[:120]
+    channel = await asyncio.to_thread(
+        faceless_store.create_channel,
+        org_id=org_id, user_id=user["id"], name=title, category="kids",
+        prompt=str(plan.get("logline") or title)[:2000], reference_url="", reference_note="",
+        script_text="", style_id=style_id, aspect_ratio=aspect, duration_secs=duration,
+        topics=[title], resolution=resolution,
+    )
+    episode = await asyncio.to_thread(
+        faceless_store.create_episode,
+        channel_id=channel["id"], org_id=org_id, user_id=user["id"], topic=title,
+        style_id=style_id, voice_model=_DEFAULT_VOICE["model"], voice_id=voice_id,
+        aspect_ratio=aspect, duration_secs=duration, from_upload=True, resolution=resolution,
+    )
+    await asyncio.to_thread(
+        faceless_store.update_episode, episode["id"],
+        title=title, scenes=[{"narration": s["narration"], "visual": str(s.get("visual_description") or s.get("image_prompt") or "")[:1800]}
+                             for s in clean_scenes],
+    )
+    ctx = {
+        "channel": channel, "topic": title, "style": style, "aspect": aspect,
+        "resolution": resolution, "duration_secs": duration,
+        "voice_model": _DEFAULT_VOICE["model"], "voice_id": voice_id,
+        "provider": image_provider, "user_id": user["id"], "upload_text": "",
+        "storyboard": {**plan, "scenes": clean_scenes},
+    }
+    _spawn(_run_episode(episode["id"], api_user, ctx))
+    return {"production": _episode_out(episode)}
+
+
+@router.get("/studio/api/fairytale/productions/{episode_id}")
+async def fairytale_production_status(episode_id: int, request: Request):
+    user = _gate(request)
+    if not user:
+        return _auth_err()
+    episode = await asyncio.to_thread(faceless_store.get_episode, _current_org_id(user), episode_id)
+    if not episode:
+        return _error(404, "Production job not found.")
+    return {"production": _episode_out(episode)}
